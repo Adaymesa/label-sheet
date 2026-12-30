@@ -69,6 +69,10 @@ describe('totalsFor', () => {
       { tracking: 'AA000000001AA', revenueEurCents: 3491, feesEurCents: 365, shippingEurCents: 1245 },
       { tracking: 'AA000000002AA', revenueEurCents: 1200, feesEurCents: 176, shippingEurCents: 1100 },
       { tracking: 'AA000000003AA', revenueEurCents: 800, feesEurCents: null, shippingEurCents: null },
+      { tracking: 'AA000000004AA', revenueEurCents: 2000, feesEurCents: 300, shippingEurCents: null },
+      { tracking: 'AA000000005AA', revenueEurCents: 1000, feesEurCents: 0, shippingEurCents: 1000 },
+      { tracking: 'AA000000006AA', revenueEurCents: null, feesEurCents: null, shippingEurCents: 900 },
+      { tracking: 'AA000000007AA', revenueEurCents: 50, feesEurCents: 220, shippingEurCents: null },
     ]),
   );
 
@@ -95,10 +99,12 @@ describe('totalsFor', () => {
       revenueEurCents: 0,
       afterFeesEurCents: 0,
       shippingEurCents: 0,
+      netEurCents: 0,
       parcels: 1,
       revenueKnown: 0,
       afterFeesKnown: 0,
       shippingKnown: 0,
+      netKnown: 0,
     });
   });
 
@@ -120,6 +126,82 @@ describe('totalsFor', () => {
     expect(t.afterFeesKnown).toBe(1);
     expect(t.revenueKnown).toBe(2);
   });
+
+  // What is left once the marketplace and Correos have both been paid. Not profit: what
+  // the goods cost to make is not in this file and is not guessed at here.
+  it('takes the postage off as well, for the parcels that state all three', () => {
+    const t = totalsFor(['AA000000001AA', 'AA000000002AA'], orders);
+    expect(t.netEurCents).toBe(3491 - 365 - 1245 + (1200 - 176 - 1100));
+    expect(t.netKnown).toBe(2);
+  });
+
+  /**
+   * The common case, and the one that would mislead: most parcels have a price and a fee
+   * estimate but no label cost, because that was only recorded from a certain day on.
+   * Counting one of those would say a parcel shipped for nothing.
+   */
+  it('leaves out a parcel whose label cost is unknown, even with a price and fees', () => {
+    const t = totalsFor(['AA000000001AA', 'AA000000004AA'], orders);
+    expect(t.afterFeesKnown).toBe(2);
+    expect(t.netEurCents).toBe(3491 - 365 - 1245);
+    expect(t.netKnown).toBe(1);
+  });
+
+  it('leaves out a parcel whose fees are unknown, however well the rest is known', () => {
+    const t = totalsFor(['AA000000003AA'], orders);
+    expect(t.netKnown).toBe(0);
+    expect(t.netEurCents).toBe(0);
+  });
+
+  /**
+   * The pair that proves zero is not unknown. The test above has a net of zero because
+   * nothing was counted; this one has a net of zero because it worked out at zero, and
+   * `netKnown` is the only thing that tells them apart. The screen shows a dash for the
+   * first and "0,00" for the second, so a change that made `netKnown` always increment
+   * would turn every unknown into a confident break-even and this is what would catch it.
+   */
+  it('breaks even knowingly, which is not the same as knowing nothing', () => {
+    const t = totalsFor(['AA000000005AA'], orders);
+    expect(t.netEurCents).toBe(0);
+    expect(t.netKnown).toBe(1);
+  });
+
+  /**
+   * A label bought for a parcel whose order was never priced -- the marketplace sync had
+   * no usable exchange rate, say. The postage is real and counts; the net cannot be known
+   * and does not. Without the second rule the strip would say a 9,00 EUR label was spent
+   * and still report a net, which is the shape that reads as nonsense.
+   */
+  it('counts postage for a parcel it knows nothing else about, and nets nothing from it', () => {
+    const t = totalsFor(['AA000000001AA', 'AA000000006AA'], orders);
+    expect(t.shippingEurCents).toBe(1245 + 900);
+    expect(t.shippingKnown).toBe(2);
+    expect(t.netEurCents).toBe(3491 - 365 - 1245);
+    expect(t.netKnown).toBe(1);
+    expect(t.revenueKnown).toBe(1);
+  });
+
+  /**
+   * Etsy's fixed part -- a listing and a payment charge -- does not shrink with the sale,
+   * so a sale small enough is taken away entirely. Rare, but the total has to survive it:
+   * flooring at zero would quietly turn a loss into break-even.
+   */
+  it('goes below zero after fees when the cut came to more than the sale', () => {
+    const t = totalsFor(['AA000000007AA'], orders);
+    expect(t.afterFeesEurCents).toBe(50 - 220);
+    expect(t.afterFeesKnown).toBe(1);
+  });
+
+  /**
+   * A small item posted abroad really can cost more to send than it sold for. The total
+   * says so rather than flooring at zero: a loss that reads as break-even is a lie.
+   */
+  it('goes below zero when the postage came to more than the sale', () => {
+    const t = totalsFor(['AA000000002AA'], orders);
+    expect(t.netEurCents).toBe(1200 - 176 - 1100);
+    expect(t.netEurCents).toBeLessThan(0);
+    expect(t.netKnown).toBe(1);
+  });
 });
 
 describe('formatEur', () => {
@@ -136,10 +218,9 @@ describe('formatEur', () => {
   });
 
   /**
-   * A derived total can be negative -- `afterFees` can, because Etsy's fixed part does
-   * not shrink with the sale -- though a parsed figure never is, since `cents()` refuses
-   * one. It must not come out as "-1,-50": splitting a negative gives two negatives. The
-   * minus belongs in front, once.
+   * A derived total can be negative -- both `afterFees` and `net` can -- though a parsed
+   * figure never is, because `cents()` refuses one. It must not come out as "-1,-50":
+   * splitting a negative gives two negatives. The minus belongs in front, once.
    *
    * -99 and -100 are here for the carry: -100 is the case where the cents are "00" and
    * the padding has to produce them from a magnitude, which is where a sign left in the

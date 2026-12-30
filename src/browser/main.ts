@@ -137,6 +137,8 @@ const moneyAfterFees = $<HTMLElement>('moneyAfterFees');
 const moneyAfterFeesOf = $<HTMLElement>('moneyAfterFeesOf');
 const moneyShipping = $<HTMLElement>('moneyShipping');
 const moneyShippingOf = $<HTMLElement>('moneyShippingOf');
+const moneyNet = $<HTMLElement>('moneyNet');
+const moneyNetOf = $<HTMLElement>('moneyNetOf');
 const clearButton = $<HTMLButtonElement>('clear');
 const showTracking = $<HTMLInputElement>('showTracking');
 const showTrackingLabel = $<HTMLLabelElement>('showTrackingLabel');
@@ -519,17 +521,29 @@ function render(): void {
   // Said out loud whenever a figure is missing for some of them: a partial total that
   // looks complete is worse than no total, and these come from a separate export that
   // can easily be out of date.
-  const coverage = (known: number): string => {
+  //
+  // `basis` is for the one figure counted over a different set of parcels from the rest.
+  // Without it that row says "from 3 of 11" in the same words as the row above and reads
+  // as the same three parcels, so the strip looks like a column that should add up and
+  // does not. Saying which three is the whole difference.
+  const coverage = (known: number, basis = ''): string => {
     if (known === totals.parcels) return '';
-    return known === 0 ? `none of ${totals.parcels} yet` : `from ${known} of ${totals.parcels}`;
+    return known === 0 ? `none of ${totals.parcels} yet` : `from ${known} of ${totals.parcels}${basis}`;
   };
 
   moneyRevenue.textContent = figure(totals.revenueEurCents, totals.revenueKnown);
   moneyAfterFees.textContent = figure(totals.afterFeesEurCents, totals.afterFeesKnown);
   moneyShipping.textContent = figure(totals.shippingEurCents, totals.shippingKnown);
+  moneyNet.textContent = figure(totals.netEurCents, totals.netKnown);
   moneyRevenueOf.textContent = coverage(totals.revenueKnown);
   moneyAfterFeesOf.textContent = coverage(totals.afterFeesKnown);
   moneyShippingOf.textContent = coverage(totals.shippingKnown);
+  moneyNetOf.textContent = coverage(totals.netKnown, ' with all three figures');
+
+  // Coloured only when there is a figure to colour, and red only for a real loss. A dash
+  // is neither, and nor is a total of nothing.
+  moneyNet.classList.toggle('is-figure', totals.netKnown > 0);
+  moneyNet.classList.toggle('is-loss', totals.netKnown > 0 && totals.netEurCents < 0);
 
   const pages = Math.ceil(count / PARCELS_PER_PAGE);
   const parcels =

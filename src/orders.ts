@@ -28,12 +28,23 @@ export interface MoneyTotals {
   /** What is left after the marketplace's cut, over the parcels that state both. */
   readonly afterFeesEurCents: number;
   readonly shippingEurCents: number;
+  /**
+   * What is left once the marketplace and Correos have both been paid, over the parcels
+   * that state all three. Negative when the postage came to more than the sale.
+   *
+   * Not profit. What the goods cost to make is not in the export and is not guessed at.
+   * Its own total rather than `afterFees - shipping`, because those two are counted over
+   * different parcels: subtracting one from the other would mix a cut taken from parcels
+   * that have no label cost with postage paid on parcels that have no fee estimate.
+   */
+  readonly netEurCents: number;
   /** Parcels asked about, whether or not a figure was found for them. */
   readonly parcels: number;
   /** How many of those had a figure. Less than `parcels` means the total is partial. */
   readonly revenueKnown: number;
   readonly afterFeesKnown: number;
   readonly shippingKnown: number;
+  readonly netKnown: number;
 }
 
 /**
@@ -94,26 +105,38 @@ export function totalsFor(
   let revenueEurCents = 0;
   let afterFeesEurCents = 0;
   let shippingEurCents = 0;
+  let netEurCents = 0;
   let revenueKnown = 0;
   let afterFeesKnown = 0;
   let shippingKnown = 0;
+  let netKnown = 0;
 
   for (const tracking of trackings) {
     const money = orders.get(tracking);
     if (!money) continue;
-    if (money.revenueEurCents !== null) {
-      revenueEurCents += money.revenueEurCents;
+    const { revenueEurCents: revenue, feesEurCents: fees, shippingEurCents: shipping } = money;
+
+    if (revenue !== null) {
+      revenueEurCents += revenue;
       revenueKnown++;
       // Both or neither. Counting a sale whose fees are unknown at its full value would
       // read as one the marketplace took nothing from.
-      if (money.feesEurCents !== null) {
-        afterFeesEurCents += money.revenueEurCents - money.feesEurCents;
+      if (fees !== null) {
+        afterFeesEurCents += revenue - fees;
         afterFeesKnown++;
       }
     }
-    if (money.shippingEurCents !== null) {
-      shippingEurCents += money.shippingEurCents;
+    if (shipping !== null) {
+      shippingEurCents += shipping;
       shippingKnown++;
+    }
+    // All three or none, for the same reason, twice over: a parcel with no label cost
+    // would read as one that shipped free, and one with no fee estimate as one the
+    // marketplace waved through. Most parcels are missing the label cost, so this total
+    // covers far fewer of them than the others -- which is what `netKnown` is for.
+    if (revenue !== null && fees !== null && shipping !== null) {
+      netEurCents += revenue - fees - shipping;
+      netKnown++;
     }
   }
 
@@ -121,10 +144,12 @@ export function totalsFor(
     revenueEurCents,
     afterFeesEurCents,
     shippingEurCents,
+    netEurCents,
     parcels: trackings.length,
     revenueKnown,
     afterFeesKnown,
     shippingKnown,
+    netKnown,
   };
 }
 

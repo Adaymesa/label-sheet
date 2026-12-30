@@ -95,8 +95,8 @@ print that one the old way. It will never put a barcode on the sheet it could no
 ## What the run is worth
 
 Drop an `orders.json` from the Correos order filler into the labels folder and the app
-shows two totals for the parcels that are ticked: what they sold for, and what the labels
-cost.
+shows, for the parcels that are ticked, what they sold for, what is left after the
+marketplace's cut, what the labels cost, and what is left once both are paid.
 
 **Sold for** is what buyers paid for the items. **After fees** takes off the marketplace's
 fixed cut -- for Etsy, the transaction fee, payment processing and the listing -- and is
@@ -105,9 +105,25 @@ the order data the filler reads, so the figure is modelled rather than read. It 
 Offsite Ads, which is 12-15% when it fires and nothing when it does not, and which no order
 record states. Buyer-paid shipping and VAT are not in it either.
 
+**After fees & postage** takes the postage off as well. It is named after what was
+subtracted rather than called *net*, because net reads as net profit and this is not
+that: what the goods cost to make is nowhere in the order export and is not guessed at
+here. It can be negative, and says so, because a small item posted abroad really can cost
+more to send than it sold for.
+
+It is its own total rather than *After fees* minus *Spent on labels*, because those two
+are counted over different parcels. Subtracting one from the other would take a cut
+charged on parcels with no label cost away from postage paid on parcels with no fee
+estimate, and the answer would be about nothing in particular. A parcel counts towards it
+only when it states all three figures, so its count is usually the smallest on the strip
+-- the label cost has only been recorded since the order filler started keeping it -- and
+it says `from 3 of 11 with all three figures` rather than `from 3 of 11`. The extra words
+are the point: without them that row reads as the same three parcels as the row above,
+and the strip looks like a column that ought to add up.
+
 A parcel whose fees cannot be estimated -- a marketplace that is not modelled -- is left
 out of **After fees** entirely rather than counted at its full value, which would read as a
-sale nobody took a cut of. That is what the `from 7 of 9` under each figure is for. On screen only -- neither number belongs on a sheet handed over at a counter.
+sale nobody took a cut of. That is what the `from 7 of 9` under each figure is for. On screen only -- none of these figures belongs on a sheet handed over at a counter.
 
 The declared value printed on a label will not do for this. US parcels are declared as
 gifts at a fixed nominal value, so adding those up undercounts most of what was sold; in a
@@ -137,7 +153,7 @@ of the app and you almost certainly do not want it.
 ```bash
 npm install
 npm run build       # -> dist/label-sheet.html
-npm test            # 180 tests
+npm test            # 194 tests
 npm run typecheck
 ```
 

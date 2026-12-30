@@ -94,6 +94,11 @@
       <strong id="moneyShipping" class="money-value"></strong>
       <span id="moneyShippingOf" class="money-of"></span>
     </div>
+    <div class="money-figure money-net">
+      <span class="money-label" title="What is left once the marketplace and Correos have both been paid, counted over the parcels that state all three figures and so usually fewer than the rest of this strip. What the goods cost to make is not in the order export and is not in this.">After fees &amp; postage <span class="money-est">est.</span></span>
+      <strong id="moneyNet" class="money-value"></strong>
+      <span id="moneyNetOf" class="money-of"></span>
+    </div>
   </div>
 
   <p id="printHint" class="print-hint" role="status" hidden>
@@ -128,6 +133,7 @@
     --warn-bg: #fdf6e3;
     --warn-line: #d9c187;
     --warn-ink: #6d4c00;
+    --loss: #a1352b;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -143,18 +149,19 @@
       --warn-bg: #2b2410;
       --warn-line: #6f5a22;
       --warn-ink: #f0d489;
+      --loss: #f2857a;
     }
   }
 
   :root[data-theme='light'] {
     --paper: #fbfaf7; --card: #fff; --ink: #1a1d21; --muted: #6b6f76; --line: #e3e0d9;
     --accent: #0f5c4e; --accent-ink: #fff; --accent-wash: #e8f1ee;
-    --warn-bg: #fdf6e3; --warn-line: #d9c187; --warn-ink: #6d4c00;
+    --warn-bg: #fdf6e3; --warn-line: #d9c187; --warn-ink: #6d4c00; --loss: #a1352b;
   }
   :root[data-theme='dark'] {
     --paper: #16181a; --card: #1f2225; --ink: #ecedee; --muted: #9ba0a6; --line: #33383c;
     --accent: #4fd1b0; --accent-ink: #0b1f1a; --accent-wash: #17322c;
-    --warn-bg: #2b2410; --warn-line: #6f5a22; --warn-ink: #f0d489;
+    --warn-bg: #2b2410; --warn-line: #6f5a22; --warn-ink: #f0d489; --loss: #f2857a;
   }
 
   /* The `hidden` attribute is only a UA rule, so any author rule that sets `display`
@@ -288,6 +295,16 @@
   .money-value { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .money-of { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .money-of:empty { display: none; }
+  /* The last figure, the one the other three are working towards, so it is the one that
+     carries colour. No border or rule: the strip wraps on a narrow window, and a divider
+     that lands at the start of a new line separates nothing.
+
+     Only when there is a figure. An em dash means nobody knows yet, and colouring that
+     would put the accent on the one thing here that says nothing. */
+  .money-net .money-value.is-figure { color: var(--accent); }
+  /* A loss shown in the same colour as a gain is worse than showing no colour at all. */
+  .money-net .money-value.is-loss { color: var(--loss); }
+
   /* Said on the figure itself, not in a footnote nobody reads. */
   .money-est {
     font-weight: 500; letter-spacing: .04em; text-transform: none;
