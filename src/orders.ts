@@ -128,10 +128,18 @@ export function totalsFor(
   };
 }
 
-/** Spanish money: a dot every three digits, a comma before the cents. */
+/**
+ * Spanish money: a dot every three digits, a comma before the cents.
+ *
+ * The sign is taken off first and put back in front. Splitting a negative into euros and
+ * cents gives two negatives -- -150 would be "-2" and "-50" -- and printing both reads as
+ * neither the right amount nor a loss.
+ */
 export function formatEur(totalCents: number): string {
-  const whole = Math.floor(totalCents / 100);
-  const fraction = String(totalCents % 100).padStart(2, '0');
+  const sign = totalCents < 0 ? '-' : '';
+  const magnitude = Math.abs(totalCents);
+  const whole = Math.floor(magnitude / 100);
+  const fraction = String(magnitude % 100).padStart(2, '0');
   const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${grouped},${fraction} €`;
+  return `${sign}${grouped},${fraction} €`;
 }

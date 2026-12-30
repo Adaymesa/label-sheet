@@ -126,10 +126,32 @@ describe('formatEur', () => {
   it.each([
     [0, '0,00 €'],
     [5, '0,05 €'],
+    [99, '0,99 €'],
+    [100, '1,00 €'],
     [1245, '12,45 €'],
     [371763, '3.717,63 €'],
     [100000000, '1.000.000,00 €'],
   ])('writes %i cents the way Spain does', (cents, expected) => {
+    expect(formatEur(cents)).toBe(expected);
+  });
+
+  /**
+   * A derived total can be negative -- `afterFees` can, because Etsy's fixed part does
+   * not shrink with the sale -- though a parsed figure never is, since `cents()` refuses
+   * one. It must not come out as "-1,-50": splitting a negative gives two negatives. The
+   * minus belongs in front, once.
+   *
+   * -99 and -100 are here for the carry: -100 is the case where the cents are "00" and
+   * the padding has to produce them from a magnitude, which is where a sign left in the
+   * arithmetic would show up.
+   */
+  it.each([
+    [-5, '-0,05 €'],
+    [-99, '-0,99 €'],
+    [-100, '-1,00 €'],
+    [-150, '-1,50 €'],
+    [-371763, '-3.717,63 €'],
+  ])('puts the sign in front when %i cents is a loss', (cents, expected) => {
     expect(formatEur(cents)).toBe(expected);
   });
 });
