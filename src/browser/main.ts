@@ -160,20 +160,26 @@ const state = (parcel: ParcelCoverage): string => {
 /**
  * The tooltip under the squares, put where the square is.
  *
- * Centred on it, then pulled back inside the card: these sit in the last of the four
- * figures, so a square near the right edge would hang the words off the edge of the
- * screen. Measured after it is shown, because a hidden element has no width.
+ * Centred on the square, then pulled back inside the card. It has to be free to sit left
+ * of its own column: the squares are in the last of the four figures, hard against the
+ * right-hand edge, and a line of words is wider than the column it belongs to. Measured
+ * after it is shown, because a hidden element has no width.
  */
 const showTip = (block: HTMLElement): void => {
   moneyTip.textContent = block.getAttribute('aria-label');
   moneyTip.hidden = false;
 
-  const centred = block.offsetLeft + block.offsetWidth / 2 - moneyTip.offsetWidth / 2;
+  // Everything is in the coordinates the tooltip is positioned in: pixels from the left
+  // of the column the squares are in, which is what `left` means for it.
   const anchor = moneyNetBlocksWrap.getBoundingClientRect().left;
-  const rightmost = money.getBoundingClientRect().right - 12 - moneyTip.offsetWidth - anchor;
-  // Never further left than the squares it belongs to, which lines it up with the figure
-  // above, and never off the right-hand edge of the card.
-  moneyTip.style.left = `${Math.round(Math.max(0, Math.min(centred, rightmost)))}px`;
+  const card = money.getBoundingClientRect();
+  const padding = parseFloat(getComputedStyle(money).paddingLeft);
+  const centred = block.offsetLeft + block.offsetWidth / 2 - moneyTip.offsetWidth / 2;
+  const leftmost = card.left + padding - anchor;
+  const rightmost = card.right - padding - moneyTip.offsetWidth - anchor;
+  // The floor is applied last, so a tooltip too wide for the whole card lines up with the
+  // card's left edge and runs off to the right rather than off to the left.
+  moneyTip.style.left = `${Math.round(Math.max(leftmost, Math.min(centred, rightmost)))}px`;
 };
 
 const hideTip = (): void => {

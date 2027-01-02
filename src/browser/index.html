@@ -290,7 +290,7 @@
   /* Screen only. The print rules hide every direct child of .app except the sheet, so
      this needs nothing of its own to stay off paper. */
   .money {
-    display: flex; flex-wrap: wrap; column-gap: 2.5rem; row-gap: 1.1rem;
+    display: flex; flex-wrap: wrap; column-gap: 1.5rem; row-gap: 1.1rem;
     padding: .9rem 1.2rem;
     background: var(--card); border: 1px solid var(--line); border-radius: 12px;
   }
@@ -301,6 +301,28 @@
     text-transform: uppercase; color: var(--muted);
   }
   .money-value { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* Four columns sharing the card, once there is a window wide enough to hold them.
+
+     Shared out rather than packed to the left: the card is the full width of the page
+     either way, and four figures crowded into its left half under an empty right half
+     reads as a strip that did not finish. They also cannot fall to a second row this way
+     -- a column gets narrower, not pushed down -- which is what used to happen as soon as
+     the last caption grew.
+
+     The last column takes half as much again, because it is the one carrying the squares
+     and much the longest caption. At an even quarter its label wraps, and its figure then
+     sits a line below the other three.
+
+     Below that width they go back to taking the room they need and wrapping onto a second
+     row, which is the right answer on a narrow window: four columns of 80px would break
+     the words rather than the layout. */
+  @media (min-width: 46rem) {
+    .money-figure { flex: 1 1 0; min-width: 0; }
+    .money-net { flex: 1.6 1 0; }
+    /* The column is the cap now, and a narrower one than the 14rem below. */
+    .money-blocks { max-width: 100%; }
+  }
   .money-of { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .money-of:empty { display: none; }
   /* The last figure, the one the other three are working towards, so it is the one that
