@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { parseOrderExport, totalsFor, formatEur, OrderExportError } from './orders.js';
+import {
+  parseOrderExport,
+  totalsFor,
+  typicalLabelCostEurCents,
+  formatEur,
+  OrderExportError,
+} from './orders.js';
 
 const exported = (orders: unknown[]): string =>
   JSON.stringify({ version: 1, exportedAt: '2026-11-16T10:00:00.000Z', orders });
@@ -105,12 +111,14 @@ describe('totalsFor', () => {
       afterFeesKnown: 0,
       shippingKnown: 0,
       netKnown: 0,
+      netEstimated: 0,
       coverage: [
         {
           tracking: 'ZZ999999999ZZ',
           hasRevenue: false,
           hasFees: false,
           hasShipping: false,
+          estimatedShippingEurCents: null,
           counted: false,
         },
       ],
@@ -145,15 +153,18 @@ describe('totalsFor', () => {
   });
 
   /**
-   * The common case, and the one that would mislead: most parcels have a price and a fee
-   * estimate but no label cost, because that was only recorded from a certain day on.
-   * Counting one of those would say a parcel shipped for nothing.
+   * The common case: most parcels have a price and a fee estimate but no label cost,
+   * because that was only recorded from a certain day on. Counting one of those at no
+   * postage at all would say it shipped for free, so it goes in at what a label has
+   * typically cost -- and the parcel says so, row by row, rather than passing the
+   * estimate off as its own figure.
    */
-  it('leaves out a parcel whose label cost is unknown, even with a price and fees', () => {
+  it('fills in a typical label cost for a parcel that states none of its own', () => {
     const t = totalsFor(['AA000000001AA', 'AA000000004AA'], orders);
     expect(t.afterFeesKnown).toBe(2);
-    expect(t.netEurCents).toBe(3491 - 365 - 1245);
-    expect(t.netKnown).toBe(1);
+    expect(t.netEurCents).toBe(3491 - 365 - 1245 + (2000 - 300 - 1050));
+    expect(t.netKnown).toBe(2);
+    expect(t.netEstimated).toBe(1);
   });
 
   it('leaves out a parcel whose fees are unknown, however well the rest is known', () => {
@@ -213,6 +224,85 @@ describe('totalsFor', () => {
   });
 
   /**
+   * Most parcels have a price and a fee estimate and no label cost: Correos charges were
+   * only recorded from a certain day on. Left out, the figure covered a fifth of the week
+   * and said nothing useful; counted at zero it would have claimed they shipped free. So
+   * a parcel with nothing else missing goes in at what a label has typically cost, and
+   * says on its own row that is what happened.
+   */
+  describe('the estimated label cost', () => {
+    it('stands in for a parcel that states a price and fees but no label cost', () => {
+      const t = totalsFor(['AA000000004AA'], orders);
+      expect(t.netEurCents).toBe(2000 - 300 - 1050);
+      expect(t.netKnown).toBe(1);
+      expect(t.netEstimated).toBe(1);
+    });
+
+    /** Which cost went in, so the screen can show the parcel as an estimate and say so. */
+    it('says on the parcel what it filled in', () => {
+      const [parcel] = totalsFor(['AA000000004AA'], orders).coverage;
+      expect(parcel!.hasShipping).toBe(false);
+      expect(parcel!.estimatedShippingEurCents).toBe(1050);
+      expect(parcel!.counted).toBe(true);
+    });
+
+    it('leaves a parcel that states its own label cost alone', () => {
+      const [parcel] = totalsFor(['AA000000001AA'], orders).coverage;
+      expect(parcel!.estimatedShippingEurCents).toBeNull();
+      expect(parcel!.counted).toBe(true);
+    });
+
+    /**
+     * A price and a fee estimate are not guessed at. Postage is much the same parcel to
+     * parcel; what something sold for is not, and what the marketplace took depends on
+     * what it sold for. Standing in for either would be inventing the figure, not
+     * estimating it.
+     */
+    it.each([
+      ['no price', 'AA000000006AA'],
+      ['no fee estimate', 'AA000000003AA'],
+    ])('does not stand in for a parcel with %s', (_why, tracking) => {
+      const t = totalsFor([tracking], orders);
+      expect(t.coverage[0]!.estimatedShippingEurCents).toBeNull();
+      expect(t.coverage[0]!.counted).toBe(false);
+      expect(t.netKnown).toBe(0);
+    });
+
+    it('stands in for nothing when the export states no label cost anywhere', () => {
+      const none = parseOrderExport(
+        exported([
+          { tracking: 'AA000000001AA', revenueEurCents: 3491, feesEurCents: 365 },
+          { tracking: 'AA000000002AA', revenueEurCents: 1200, feesEurCents: 176 },
+        ]),
+      );
+      const t = totalsFor(['AA000000001AA', 'AA000000002AA'], none);
+      expect(t.netKnown).toBe(0);
+      expect(t.netEstimated).toBe(0);
+      expect(t.coverage.every((p) => p.estimatedShippingEurCents === null)).toBe(true);
+    });
+
+    /**
+     * The one total that must stay literal. "Spent on labels" is money that actually left
+     * the account, and an estimate in there would be money nobody paid.
+     */
+    it('stays out of what was spent on labels', () => {
+      const t = totalsFor(['AA000000001AA', 'AA000000004AA'], orders);
+      expect(t.shippingEurCents).toBe(1245);
+      expect(t.shippingKnown).toBe(1);
+      expect(t.netKnown).toBe(2);
+    });
+
+    it('counts how many of the net parcels leaned on it', () => {
+      const t = totalsFor(
+        ['AA000000001AA', 'AA000000004AA', 'AA000000007AA', 'AA000000003AA'],
+        orders,
+      );
+      expect(t.netKnown).toBe(3);
+      expect(t.netEstimated).toBe(2);
+    });
+  });
+
+  /**
    * One row per parcel, so the screen can show which ones the net total left out instead
    * of only how many. "from 5 of 7" says a figure is partial; it does not say whose
    * label cost is missing, and that is the thing you can actually go and fix.
@@ -245,6 +335,7 @@ describe('totalsFor', () => {
           hasRevenue: true,
           hasFees: true,
           hasShipping: true,
+          estimatedShippingEurCents: null,
           counted: true,
         },
         {
@@ -252,7 +343,8 @@ describe('totalsFor', () => {
           hasRevenue: true,
           hasFees: true,
           hasShipping: false,
-          counted: false,
+          estimatedShippingEurCents: 1050,
+          counted: true,
         },
       ]);
     });
@@ -270,6 +362,7 @@ describe('totalsFor', () => {
           hasRevenue: false,
           hasFees: false,
           hasShipping: false,
+          estimatedShippingEurCents: null,
           counted: false,
         },
       ]);
@@ -294,17 +387,82 @@ describe('totalsFor', () => {
       expect(t.coverage.filter((p) => p.hasShipping)).toHaveLength(t.shippingKnown);
       expect(t.coverage.filter((p) => p.hasRevenue && p.hasFees)).toHaveLength(t.afterFeesKnown);
       expect(t.coverage.filter((p) => p.counted)).toHaveLength(t.netKnown);
+      expect(t.coverage.filter((p) => p.estimatedShippingEurCents !== null)).toHaveLength(
+        t.netEstimated,
+      );
     });
 
-    /** Counted means all three, which is exactly what the net total adds up. */
-    it('marks a parcel counted only when all three figures are there', () => {
+    /**
+     * Counted means the net total could use the parcel: a price, a fee estimate, and a
+     * label cost that is either its own or the estimate standing in for one. A price or a
+     * fee estimate cannot be stood in for, so a parcel missing either is out.
+     */
+    it('marks a parcel counted only when the net total could use it', () => {
       const t = totalsFor(everything, orders);
       expect(t.coverage.filter((p) => p.counted).map((p) => p.tracking)).toEqual([
         'AA000000001AA',
         'AA000000002AA',
+        'AA000000004AA',
         'AA000000005AA',
+        'AA000000007AA',
       ]);
     });
+  });
+});
+
+/**
+ * What a label has typically cost, for the parcels whose own cost never arrived.
+ *
+ * The middle cost rather than the average: these run from about 7 EUR for a domestic
+ * parcel to 22 EUR for a heavy one going abroad, and a handful of the expensive ones
+ * would drag an average up over every parcel in the week.
+ */
+describe('typicalLabelCostEurCents', () => {
+  const costing = (...costs: (number | null)[]) =>
+    parseOrderExport(
+      exported(
+        costs.map((shippingEurCents, index) => ({
+          tracking: `AA00000000${index}AA`,
+          revenueEurCents: 1000,
+          feesEurCents: 100,
+          shippingEurCents,
+        })),
+      ),
+    );
+
+  it('is the middle of the label costs the export states', () => {
+    expect(typicalLabelCostEurCents(costing(696, 1113, 2260))).toBe(1113);
+  });
+
+  it('splits the difference when there is no middle one', () => {
+    expect(typicalLabelCostEurCents(costing(1000, 1100))).toBe(1050);
+  });
+
+  /** Cents are whole. Half a cent in a total is a figure that cannot be paid. */
+  it('rounds to a whole cent rather than inventing a fraction of one', () => {
+    expect(typicalLabelCostEurCents(costing(1000, 1101))).toBe(1051);
+  });
+
+  it('is the same wherever the costs arrive in the export', () => {
+    expect(typicalLabelCostEurCents(costing(2260, 696, 1113))).toBe(1113);
+  });
+
+  it('ignores the parcels the export states no label cost for', () => {
+    expect(typicalLabelCostEurCents(costing(null, 1113, null))).toBe(1113);
+  });
+
+  it('is that one cost when the export states only one', () => {
+    expect(typicalLabelCostEurCents(costing(736))).toBe(736);
+  });
+
+  /**
+   * Nothing to go on is not a cost of zero. Zero would put every unpriced parcel in the
+   * figure as though it had shipped free, which is the exact reading the estimate exists
+   * to avoid.
+   */
+  it('is nothing at all when the export states no label cost anywhere', () => {
+    expect(typicalLabelCostEurCents(costing(null, null))).toBeNull();
+    expect(typicalLabelCostEurCents(parseOrderExport(exported([])))).toBeNull();
   });
 });
 

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { nameFor, gapsIn, describeParcel } from './moneyGaps.js';
+import {
+  coverageLine,
+  describeParcel,
+  gapsIn,
+  nameFor,
+  netCoverageLine,
+} from './moneyGaps.js';
 import type { ParcelCoverage } from './orders.js';
 
 const parcel = (over: Partial<ParcelCoverage> = {}): ParcelCoverage => ({
@@ -7,6 +13,7 @@ const parcel = (over: Partial<ParcelCoverage> = {}): ParcelCoverage => ({
   hasRevenue: true,
   hasFees: true,
   hasShipping: true,
+  estimatedShippingEurCents: null,
   counted: true,
   ...over,
 });
@@ -54,6 +61,21 @@ describe('gapsIn', () => {
     expect(gapsIn(parcel({ [field]: false, counted: false }))).toEqual([expected]);
   });
 
+  /**
+   * An estimated label cost is a different thing from a missing one: the parcel is in the
+   * figure, on a cost borrowed from the others. Saying "no label cost" for it would send
+   * someone looking for a number that is already standing in, and saying nothing at all
+   * would pass the estimate off as the parcel's own.
+   */
+  it('calls an estimated label cost estimated, and says what it was', () => {
+    const filled = parcel({ hasShipping: false, estimatedShippingEurCents: 1113 });
+    expect(gapsIn(filled)).toEqual(['label cost estimated at 11,13 \u20ac']);
+  });
+
+  it('still says no label cost when there was nothing to estimate from', () => {
+    expect(gapsIn(parcel({ hasShipping: false, counted: false }))).toEqual(['no label cost']);
+  });
+
   /** In the order the strip reads, so the words track the columns above them. */
   it('names all three in the order the figures appear', () => {
     const nothing = parcel({
@@ -83,6 +105,13 @@ describe('describeParcel', () => {
     );
   });
 
+  it('says the cost it leaned on when the label cost was estimated', () => {
+    const filled = parcel({ hasShipping: false, estimatedShippingEurCents: 1113 });
+    expect(describeParcel(filled, recipients)).toBe(
+      'Ana Ruiz \u00b7 LX559000018ES \u2014 label cost estimated at 11,13 \u20ac',
+    );
+  });
+
   /** A counted parcel is still hoverable, and saying nothing would read as a failure. */
   it('says so when nothing is missing', () => {
     expect(describeParcel(parcel(), recipients)).toBe(
@@ -98,5 +127,75 @@ describe('describeParcel', () => {
     expect(describeParcel(parcel(), new Map())).toBe(
       'LX559000018ES \u2014 all three figures',
     );
+  });
+});
+
+/**
+ * The line under a figure that stops a partial total being read as a complete one.
+ *
+ * Here rather than on screen because the strip says this four times over, and four
+ * wordings of one fact drift apart: the day one of them starts counting something
+ * slightly different, nothing fails and the card quietly contradicts itself.
+ */
+describe('coverageLine', () => {
+  it('says nothing when the figure covers every parcel', () => {
+    expect(coverageLine(7, 7)).toBe('');
+  });
+
+  /** A figure nobody has is a dash on screen, and "from 0 of 7" would read as a total. */
+  it('says none yet when the figure covers no parcel at all', () => {
+    expect(coverageLine(0, 7)).toBe('none of 7 yet');
+  });
+
+  it('says how many of them it covers', () => {
+    expect(coverageLine(5, 7)).toBe('from 5 of 7');
+  });
+});
+
+describe('netCoverageLine', () => {
+  const net = (netKnown: number, netEstimated: number, parcels = 7) => ({
+    netKnown,
+    netEstimated,
+    parcels,
+  });
+
+  /**
+   * The one figure counted over a different set of parcels from the rest of the strip.
+   * Without the last four words it says "from 3 of 11" in the same breath as the row above
+   * and reads as the same three parcels, so the strip looks like a column that ought to
+   * add up and does not.
+   */
+  it('says which parcels it is counted over', () => {
+    expect(netCoverageLine(net(5, 0))).toBe('from 5 of 7 with all three figures');
+  });
+
+  it('says nothing when every parcel stated all three', () => {
+    expect(netCoverageLine(net(7, 0))).toBe('');
+  });
+
+  it('says none yet when no parcel could be counted', () => {
+    expect(netCoverageLine(net(0, 0))).toBe('none of 7 yet');
+  });
+
+  /**
+   * The figure is no longer only what was stated, so the line cannot go on saying "with
+   * all three figures" as though it were. How much of it leans on an estimate is the
+   * first thing worth knowing about it.
+   */
+  it('says how many of them leaned on an estimated label cost', () => {
+    expect(netCoverageLine(net(6, 2))).toBe('from 6 of 7, 2 with an estimated label cost');
+  });
+
+  it('counts one of them as one', () => {
+    expect(netCoverageLine(net(6, 1))).toBe('from 6 of 7, 1 with an estimated label cost');
+  });
+
+  /**
+   * Covering every parcel is no reason to go quiet here. A figure that covers all seven
+   * on four borrowed label costs is still a figure with four estimates in it, and saying
+   * nothing would present it as seven parcels' own arithmetic.
+   */
+  it('still says so when it covers every parcel on borrowed label costs', () => {
+    expect(netCoverageLine(net(7, 3))).toBe('all 7, 3 with an estimated label cost');
   });
 });

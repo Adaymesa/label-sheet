@@ -35,7 +35,16 @@ export interface ParcelCoverage {
   readonly hasRevenue: boolean;
   readonly hasFees: boolean;
   readonly hasShipping: boolean;
-  /** All three. The one rule the net total follows, written down once, here. */
+  /**
+   * The label cost this parcel went into the net total on, when that cost was borrowed
+   * from the other parcels rather than stated for this one. Null when the export stated
+   * a cost of its own, and null when there was nothing to borrow.
+   *
+   * The amount and not just a flag, because the screen has to say what it filled in: an
+   * estimate nobody can see the size of is indistinguishable from a made-up number.
+   */
+  readonly estimatedShippingEurCents: number | null;
+  /** That the net total could use the parcel. The one rule it follows, written once. */
   readonly counted: boolean;
 }
 
@@ -45,8 +54,12 @@ export interface MoneyTotals {
   readonly afterFeesEurCents: number;
   readonly shippingEurCents: number;
   /**
-   * What is left once the marketplace and Correos have both been paid, over the parcels
-   * that state all three. Negative when the postage came to more than the sale.
+   * What is left once the marketplace and Correos have both been paid. Negative when the
+   * postage came to more than the sale.
+   *
+   * Over the parcels that state a price and a fee estimate, each with its own label cost
+   * or, failing that, with the typical one standing in -- see
+   * `typicalLabelCostEurCents`. `netEstimated` says how many leaned on that.
    *
    * Not profit. What the goods cost to make is not in the export and is not guessed at.
    * Its own total rather than `afterFees - shipping`, because those two are counted over
@@ -61,6 +74,11 @@ export interface MoneyTotals {
   readonly afterFeesKnown: number;
   readonly shippingKnown: number;
   readonly netKnown: number;
+  /**
+   * How many of `netKnown` went in on a borrowed label cost. Never more than `netKnown`,
+   * and the figure is only as good as this is small.
+   */
+  readonly netEstimated: number;
   /**
    * One row per parcel asked about, in the order asked about. Every count above is
    * derived from it, so the squares on screen and the "from 5 of 7" beside them cannot
@@ -120,6 +138,32 @@ export function parseOrderExport(text: string): ReadonlyMap<string, OrderMoney> 
   return byTracking;
 }
 
+/**
+ * What a label has typically cost, in euro cents, over every parcel the export states one
+ * for. Null when it states none, which is not a cost of zero.
+ *
+ * The middle cost rather than the average. These run from about 7 EUR for a domestic
+ * parcel to 22 EUR for a heavy one going abroad, and a handful of the expensive ones
+ * would pull an average up over every parcel in the week. The middle one survives them.
+ *
+ * Over the whole export rather than the parcels on screen: the sheet shows a day at a
+ * time, and a figure that shifted every time a label was ticked off would be read as the
+ * arithmetic changing rather than the sample.
+ */
+export function typicalLabelCostEurCents(orders: ReadonlyMap<string, OrderMoney>): number | null {
+  const costs = [...orders.values()]
+    .map((money) => money.shippingEurCents)
+    .filter((cost): cost is number => cost !== null)
+    .sort((a, b) => a - b);
+
+  if (costs.length === 0) return null;
+  const after = costs.length / 2;
+  // Whole cents. Half a cent in a total is an amount that cannot be paid.
+  return costs.length % 2 === 1
+    ? costs[Math.floor(after)]!
+    : Math.round((costs[after - 1]! + costs[after]!) / 2);
+}
+
 export function totalsFor(
   trackings: readonly string[],
   orders: ReadonlyMap<string, OrderMoney>,
@@ -129,6 +173,7 @@ export function totalsFor(
   let shippingEurCents = 0;
   let netEurCents = 0;
   const coverage: ParcelCoverage[] = [];
+  const typical = typicalLabelCostEurCents(orders);
 
   for (const tracking of trackings) {
     // A parcel the export has never heard of is not skipped, it is a parcel that states
@@ -138,17 +183,27 @@ export function totalsFor(
     const fees = money ? money.feesEurCents : null;
     const shipping = money ? money.shippingEurCents : null;
 
-    // All three or none, for the same reason twice over: a parcel with no label cost
-    // would read as one that shipped free, and one with no fee estimate as one the
-    // marketplace waved through. Most parcels are missing the label cost, so this covers
-    // far fewer of them than the others -- which is what the breakdown is for.
-    const counted = revenue !== null && fees !== null && shipping !== null;
+    // The one figure worth standing in for. Postage varies little from parcel to parcel,
+    // so a label cost that never arrived can be borrowed from the ones that did. A price
+    // cannot be borrowed -- every item sold for its own amount -- and the marketplace's
+    // cut follows the price, so neither is ever filled in. Most parcels are missing only
+    // the label cost, which is why this is worth doing at all: left out, the figure
+    // covered a fifth of the week.
+    const estimatedShipping =
+      shipping === null && revenue !== null && fees !== null ? typical : null;
+    const labelCost = shipping ?? estimatedShipping;
+
+    // What the net total needs: a price, a fee estimate, and a label cost of either kind.
+    // A parcel counted at no postage at all would read as one that shipped free, and one
+    // counted without its fees as one the marketplace waved through.
+    const counted = revenue !== null && fees !== null && labelCost !== null;
 
     coverage.push({
       tracking,
       hasRevenue: revenue !== null,
       hasFees: fees !== null,
       hasShipping: shipping !== null,
+      estimatedShippingEurCents: estimatedShipping,
       counted,
     });
 
@@ -158,8 +213,9 @@ export function totalsFor(
       // read as one the marketplace took nothing from.
       if (fees !== null) afterFeesEurCents += revenue - fees;
     }
+    // Only ever what was actually paid. An estimate in here would be money nobody spent.
     if (shipping !== null) shippingEurCents += shipping;
-    if (counted) netEurCents += revenue - fees - shipping;
+    if (counted) netEurCents += revenue - fees - labelCost;
   }
 
   // Counted off the breakdown rather than tallied alongside it. Two counters walking the
@@ -177,6 +233,7 @@ export function totalsFor(
     afterFeesKnown: covering((parcel) => parcel.hasRevenue && parcel.hasFees),
     shippingKnown: covering((parcel) => parcel.hasShipping),
     netKnown: covering((parcel) => parcel.counted),
+    netEstimated: covering((parcel) => parcel.estimatedShippingEurCents !== null),
     coverage,
   };
 }

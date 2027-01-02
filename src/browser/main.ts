@@ -17,8 +17,9 @@ import {
   parseOrderExport,
   totalsFor,
   type OrderMoney,
+  type ParcelCoverage,
 } from '../orders.js';
-import { describeParcel, gapsIn, nameFor } from '../moneyGaps.js';
+import { coverageLine, describeParcel, netCoverageLine } from '../moneyGaps.js';
 import {
   ALL_DAYS,
   dayKey,
@@ -141,16 +142,44 @@ const moneyShippingOf = $<HTMLElement>('moneyShippingOf');
 const moneyNet = $<HTMLElement>('moneyNet');
 const moneyNetOf = $<HTMLElement>('moneyNetOf');
 const moneyNetBlocks = $<HTMLDivElement>('moneyNetBlocks');
-const moneyGaps = $<HTMLDetailsElement>('moneyGaps');
-const moneyGapsSummary = $<HTMLElement>('moneyGapsSummary');
-const moneyGapsList = $<HTMLUListElement>('moneyGapsList');
+const moneyNetBlocksWrap = $<HTMLDivElement>('moneyNetBlocksWrap');
+const moneyTip = $<HTMLElement>('moneyTip');
 
 /**
- * What the list of left-out parcels said last time, so opening or closing it survives a
- * re-render. Everything here redraws when a parcel is ticked or a day is picked, and a
- * list that snapped shut every time would be unusable.
+ * Which of the three states a parcel's square is in.
+ *
+ * Filled: the price, the fees and the label cost are all this parcel's own. Half-filled:
+ * it is in the figure, on a label cost borrowed from the other parcels. Hollow: the figure
+ * could not use it, and what it is missing is in the tooltip.
  */
-let lastGaps = '';
+const state = (parcel: ParcelCoverage): string => {
+  if (parcel.estimatedShippingEurCents !== null) return 'money-block is-estimated';
+  return parcel.counted ? 'money-block is-counted' : 'money-block';
+};
+
+/**
+ * The tooltip under the squares, put where the square is.
+ *
+ * Centred on it, then pulled back inside the card: these sit in the last of the four
+ * figures, so a square near the right edge would hang the words off the edge of the
+ * screen. Measured after it is shown, because a hidden element has no width.
+ */
+const showTip = (block: HTMLElement): void => {
+  moneyTip.textContent = block.getAttribute('aria-label');
+  moneyTip.hidden = false;
+
+  const centred = block.offsetLeft + block.offsetWidth / 2 - moneyTip.offsetWidth / 2;
+  const anchor = moneyNetBlocksWrap.getBoundingClientRect().left;
+  const rightmost = money.getBoundingClientRect().right - 12 - moneyTip.offsetWidth - anchor;
+  // Never further left than the squares it belongs to, which lines it up with the figure
+  // above, and never off the right-hand edge of the card.
+  moneyTip.style.left = `${Math.round(Math.max(0, Math.min(centred, rightmost)))}px`;
+};
+
+const hideTip = (): void => {
+  moneyTip.hidden = true;
+};
+
 const clearButton = $<HTMLButtonElement>('clear');
 const showTracking = $<HTMLInputElement>('showTracking');
 const showTrackingLabel = $<HTMLLabelElement>('showTrackingLabel');
@@ -530,27 +559,17 @@ function render(): void {
   const figure = (cents: number, known: number): string =>
     known === 0 ? '\u2014' : formatEur(cents);
 
-  // Said out loud whenever a figure is missing for some of them: a partial total that
-  // looks complete is worse than no total, and these come from a separate export that
-  // can easily be out of date.
-  //
-  // `basis` is for the one figure counted over a different set of parcels from the rest.
-  // Without it that row says "from 3 of 11" in the same words as the row above and reads
-  // as the same three parcels, so the strip looks like a column that should add up and
-  // does not. Saying which three is the whole difference.
-  const coverage = (known: number, basis = ''): string => {
-    if (known === totals.parcels) return '';
-    return known === 0 ? `none of ${totals.parcels} yet` : `from ${known} of ${totals.parcels}${basis}`;
-  };
-
   moneyRevenue.textContent = figure(totals.revenueEurCents, totals.revenueKnown);
   moneyAfterFees.textContent = figure(totals.afterFeesEurCents, totals.afterFeesKnown);
   moneyShipping.textContent = figure(totals.shippingEurCents, totals.shippingKnown);
   moneyNet.textContent = figure(totals.netEurCents, totals.netKnown);
-  moneyRevenueOf.textContent = coverage(totals.revenueKnown);
-  moneyAfterFeesOf.textContent = coverage(totals.afterFeesKnown);
-  moneyShippingOf.textContent = coverage(totals.shippingKnown);
-  moneyNetOf.textContent = coverage(totals.netKnown, ' with all three figures');
+  // What each figure is counted over, in words, from the module that owns that wording.
+  // A partial total that looks complete is worse than no total, and these come from a
+  // separate export that can easily be a day out of date.
+  moneyRevenueOf.textContent = coverageLine(totals.revenueKnown, totals.parcels);
+  moneyAfterFeesOf.textContent = coverageLine(totals.afterFeesKnown, totals.parcels);
+  moneyShippingOf.textContent = coverageLine(totals.shippingKnown, totals.parcels);
+  moneyNetOf.textContent = netCoverageLine(totals);
 
   // Coloured only when there is a figure to colour, and red only for a real loss. A dash
   // is neither, and nor is a total of nothing.
@@ -565,48 +584,27 @@ function render(): void {
   // what tells her which parcel this is without going and looking it up.
   const recipients = new Map(chosen.map((dated) => [dated.label.tracking, dated.label.recipient]));
 
-  // A colour says in or out. It cannot say whose, or what is missing, and those are the
-  // two things worth knowing, so they are said in words -- by one function, for both the
-  // square and the list, because two wordings of the same fact drift apart.
+  // A colour says how the parcel went in. It cannot say whose it is or which of its
+  // figures are its own, and those are the two things worth knowing, so each square
+  // carries them in words -- the same words the tooltip shows and a screen reader reads.
+  //
+  // Buttons rather than decoration, because the words have to be reachable without a
+  // mouse. Only the first is in the tab order; the arrow keys walk the rest, so a week of
+  // a hundred and seventy parcels is one stop on the way down the page rather than a
+  // hundred and seventy.
   moneyNetBlocks.replaceChildren(
-    ...totals.coverage.map((parcel) => {
-      const said = describeParcel(parcel, recipients);
-      const block = document.createElement('span');
-      block.className = parcel.counted ? 'money-block is-counted' : 'money-block';
-      block.setAttribute('role', 'listitem');
-      block.title = said;
-      block.setAttribute('aria-label', said);
+    ...totals.coverage.map((parcel, index) => {
+      const block = document.createElement('button');
+      block.type = 'button';
+      block.className = state(parcel);
+      block.tabIndex = index === 0 ? 0 : -1;
+      block.setAttribute('aria-label', describeParcel(parcel, recipients));
       return block;
     }),
   );
-
-  // The same parcels the hollow squares stand for, named. The squares say how the figure
-  // is doing at a glance; this says who to go and chase, which is the part that can be
-  // acted on and the part a tooltip hides from anyone not holding a mouse.
-  const leftOut = totals.coverage.filter((parcel) => !parcel.counted);
-  moneyGaps.hidden = leftOut.length === 0;
-  moneyGapsSummary.textContent =
-    leftOut.length === 1
-      ? '1 parcel is not in that figure'
-      : `${leftOut.length} parcels are not in that figure`;
-  moneyGapsList.replaceChildren(
-    ...leftOut.map((parcel) => {
-      const item = document.createElement('li');
-      const who = document.createElement('span');
-      who.className = 'money-gap-name';
-      who.textContent = nameFor(parcel, recipients);
-      item.append(who, document.createTextNode(` \u2014 ${gapsIn(parcel).join(', ')}`));
-      return item;
-    }),
-  );
-
-  // Opened for a handful, shut for a flood, and only when the parcels behind it change:
-  // otherwise ticking one label off the sheet would slam it shut under the hand.
-  const gapsNow = leftOut.map((parcel) => `${parcel.tracking}${gapsIn(parcel).join()}`).join('|');
-  if (gapsNow !== lastGaps) {
-    lastGaps = gapsNow;
-    moneyGaps.open = leftOut.length > 0 && leftOut.length <= 8;
-  }
+  // The squares it describes have just been replaced, so whatever it was pointing at is
+  // gone. It comes back on the next hover.
+  hideTip();
 
   const pages = Math.ceil(count / PARCELS_PER_PAGE);
   const parcels =
@@ -712,6 +710,80 @@ byHandForm.addEventListener('submit', (event) => {
 // Clear a stale complaint as soon as the number is being corrected.
 byHandCode.addEventListener('input', () => {
   byHandError.hidden = true;
+});
+
+/**
+ * The squares answer to a pointer, to the keyboard and to a finger.
+ *
+ * Delegated to the row rather than bound to each square, because the squares are thrown
+ * away and rebuilt every time a label is ticked or a day is picked: a listener each would
+ * be a hundred and seventy to hang up again on every render.
+ */
+const blockAt = (target: EventTarget | null): HTMLElement | null =>
+  target instanceof Element ? target.closest<HTMLElement>('.money-block') : null;
+
+moneyNetBlocks.addEventListener('pointerover', (event) => {
+  const block = blockAt(event.target);
+  if (block) showTip(block);
+});
+
+// Only when the pointer has left the squares altogether, and not out from under a square
+// that still has the keyboard's attention.
+moneyNetBlocks.addEventListener('pointerleave', () => {
+  if (!moneyNetBlocks.contains(document.activeElement)) hideTip();
+});
+
+moneyNetBlocks.addEventListener('focusin', (event) => {
+  const block = blockAt(event.target);
+  if (block) showTip(block);
+});
+moneyNetBlocks.addEventListener('focusout', () => hideTip());
+
+// A tap is the case the browser's own tooltip abandons entirely: no hover to wait for and,
+// in Safari, no focus either. The tap itself puts the words up, and the next tap anywhere
+// else takes them down again.
+moneyNetBlocks.addEventListener('click', (event) => {
+  const block = blockAt(event.target);
+  if (block) showTip(block);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!blockAt(event.target)) hideTip();
+});
+
+// One square in the tab order and the arrows for the rest: the standard way round a row of
+// many small things, and the only way a week of them is not a hundred and seventy stops on
+// the way down the page.
+moneyNetBlocks.addEventListener('keydown', (event) => {
+  const block = blockAt(event.target);
+  if (!block) return;
+  if (event.key === 'Escape') {
+    hideTip();
+    return;
+  }
+
+  const squares = [...moneyNetBlocks.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  const from = squares.indexOf(block);
+  const to =
+    event.key === 'ArrowRight' || event.key === 'ArrowDown'
+      ? from + 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+        ? from - 1
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? squares.length - 1
+            : from;
+  // Off either end is a stop, not a wrap: these are in the order they will print, and
+  // jumping from the last parcel of the week back to the first reads as a glitch.
+  const next = squares[to];
+  if (to === from || next === undefined) return;
+
+  event.preventDefault();
+  block.tabIndex = -1;
+  next.tabIndex = 0;
+  next.focus();
 });
 
 showTracking.addEventListener('change', render);

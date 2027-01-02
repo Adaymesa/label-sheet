@@ -114,26 +114,60 @@ more to send than it sold for.
 It is its own total rather than *After fees* minus *Spent on labels*, because those two
 are counted over different parcels. Subtracting one from the other would take a cut
 charged on parcels with no label cost away from postage paid on parcels with no fee
-estimate, and the answer would be about nothing in particular. A parcel counts towards it
-only when it states all three figures, so its count is usually the smallest on the strip
--- the label cost has only been recorded since the order filler started keeping it -- and
-it says `from 3 of 11 with all three figures` rather than `from 3 of 11`. The extra words
-are the point: without them that row reads as the same three parcels as the row above,
+estimate, and the answer would be about nothing in particular. It says which parcels it
+is counted over -- `from 3 of 11 with all three figures` rather than `from 3 of 11` --
+because without the extra words that row reads as the same three parcels as the row above,
 and the strip looks like a column that ought to add up.
 
+### The borrowed label cost
+
+A parcel needs a price, a fee estimate and a label cost before the figure can use it, and
+most parcels are missing only the last: Correos charges have only been recorded since the
+order filler started keeping them. Left out, the figure covered a fifth of the week and
+said nothing worth reading. Counted at no postage at all, they would have claimed to have
+shipped for free.
+
+So a parcel with nothing else missing goes in at what a label has typically cost --
+the middle cost of every parcel the export does state one for. The middle rather than the
+average, because these run from about 7 EUR for a domestic parcel to 22 EUR for a heavy one
+going abroad, and a handful of the expensive ones would pull an average up over the whole
+week. It is taken over the whole export rather than the parcels on screen, so that ticking
+a label off the sheet does not move it.
+
+A price is never borrowed, and neither is a fee estimate. Every item sold for its own
+amount and the marketplace's cut follows the price, so filling in either would be inventing
+the figure rather than estimating it. **Spent on labels** does not borrow anything either:
+that one is money that actually left the account.
+
+The line under the figure says how much of it is borrowed -- `from 6 of 7, 2 with an
+estimated label cost` -- and keeps saying so even when every parcel is covered, where it
+reads `all 7, 3 with an estimated label cost`. A figure resting on three borrowed costs is
+still a figure with three estimates in it.
+
+### The squares
+
 Under that figure is one small square per parcel on the sheet, in the order they will
-print: filled green when the parcel counted towards the figure, hollow red when something
-about it is missing. They are hollow rather than a second shade of red so that the row
-still reads to an eye that cannot tell the two colours apart.
+print, in one of three states:
 
-Beneath the squares the left-out parcels are named outright -- `Chloe Dubois - no label
-cost` -- in a list that opens itself unless there are more than eight of them. The line
-above says how many; this says who, and who is the part that can be acted on, since a
-missing label cost is usually a parcel whose PDF can still be imported. Hovering a square
-says the same for that one parcel, but hovering is all a tooltip can do, and a tooltip
-wants a mouse, a steady hand and a second of patience.
+| | |
+| --- | --- |
+| filled green | the price, the fees and the label cost are all this parcel's own |
+| half orange | in the figure, on a borrowed label cost |
+| hollow red | the figure could not use it at all |
 
-A parcel with no name on the sheet is listed by its tracking number instead. Blank counts
+The shape carries each state as well as the colour -- filled, half, hollow -- so the row
+still reads to an eye that cannot tell the orange from the red. The two are close in
+weight on purpose: they are both gaps in the export, and only the shape says which kind.
+
+Pointing at a square says whose parcel it is and what is missing, in a tooltip drawn by
+the page rather than by the browser: `Chloe Dubois - LX559000035ES - label cost estimated
+at 10,50 EUR`. The browser's own tooltip waits a second, appears by the cursor instead of
+by the square, and cannot be reached without a mouse. This one appears at once, under the
+square it belongs to, and answers to focus and to a tap as well as to a hover. Only the
+first square is in the tab order; the arrow keys walk the rest, so a week of a hundred and
+seventy parcels is one stop on the way down the page rather than a hundred and seventy.
+
+A parcel with no name on the sheet is named by its tracking number instead. Blank counts
 as no name: a parcel added by hand without one has a recipient of `""`, not of nothing,
 and a fallback that only catches absence leaves a dash with nobody in front of it.
 
@@ -169,7 +203,7 @@ of the app and you almost certainly do not want it.
 ```bash
 npm install
 npm run build       # -> dist/label-sheet.html
-npm test            # 215 tests
+npm test            # 242 tests
 npm run typecheck
 ```
 
@@ -219,7 +253,7 @@ Pure domain logic in `src/`, IO only at the edges:
 | `trackingNumber.ts` | validates a hand-typed code, check digit and all |
 | `pdf.ts` | the sheet as a PDF, barcodes drawn as vectors |
 | `orders.ts` | reads the order export and totals what is ticked |
-| `moneyGaps.ts` | names a parcel the totals left out, and what it is missing |
+| `moneyGaps.ts` | the words the money strip says: whose parcel a square is, what it is missing, and what each figure is counted over |
 | `queue.ts` | labels → the days on offer, and which parcels a selection means |
 | `folderLoad.ts` | a folder listing → the files worth opening |
 | `printed.ts` | the print record: marking, reading, and forgetting old entries |

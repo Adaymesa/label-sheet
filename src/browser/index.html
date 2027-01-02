@@ -95,15 +95,14 @@
       <span id="moneyShippingOf" class="money-of"></span>
     </div>
     <div class="money-figure money-net">
-      <span class="money-label" title="What is left once the marketplace and Correos have both been paid, counted over the parcels that state all three figures and so usually fewer than the rest of this strip. What the goods cost to make is not in the order export and is not in this.">After fees &amp; postage <span class="money-est">est.</span></span>
+      <span class="money-label" title="What is left once the marketplace and Correos have both been paid. A parcel whose own label cost never arrived goes in at what a label typically costs, and is marked in orange below. What the goods cost to make is not in the order export and is not in this.">After fees &amp; postage <span class="money-est">est.</span></span>
       <strong id="moneyNet" class="money-value"></strong>
-      <div id="moneyNetBlocks" class="money-blocks" role="list"></div>
+      <div id="moneyNetBlocksWrap" class="money-blocks-wrap">
+        <div id="moneyNetBlocks" class="money-blocks" role="group" aria-label="One square for each parcel in this figure"></div>
+        <span id="moneyTip" class="money-tip" aria-hidden="true" hidden></span>
+      </div>
       <span id="moneyNetOf" class="money-of"></span>
     </div>
-    <details id="moneyGaps" class="money-gaps">
-      <summary id="moneyGapsSummary"></summary>
-      <ul id="moneyGapsList" class="money-gaps-list"></ul>
-    </details>
   </div>
 
   <p id="printHint" class="print-hint" role="status" hidden>
@@ -139,6 +138,7 @@
     --warn-line: #d9c187;
     --warn-ink: #6d4c00;
     --loss: #a1352b;
+    --estimate: #b45309;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -155,6 +155,7 @@
       --warn-line: #6f5a22;
       --warn-ink: #f0d489;
       --loss: #f2857a;
+      --estimate: #f2b047;
     }
   }
 
@@ -162,11 +163,13 @@
     --paper: #fbfaf7; --card: #fff; --ink: #1a1d21; --muted: #6b6f76; --line: #e3e0d9;
     --accent: #0f5c4e; --accent-ink: #fff; --accent-wash: #e8f1ee;
     --warn-bg: #fdf6e3; --warn-line: #d9c187; --warn-ink: #6d4c00; --loss: #a1352b;
+    --estimate: #b45309;
   }
   :root[data-theme='dark'] {
     --paper: #16181a; --card: #1f2225; --ink: #ecedee; --muted: #9ba0a6; --line: #33383c;
     --accent: #4fd1b0; --accent-ink: #0b1f1a; --accent-wash: #17322c;
     --warn-bg: #2b2410; --warn-line: #6f5a22; --warn-ink: #f0d489; --loss: #f2857a;
+    --estimate: #f2b047;
   }
 
   /* The `hidden` attribute is only a UA rule, so any author rule that sets `display`
@@ -311,11 +314,16 @@
   .money-net .money-value.is-loss { color: var(--loss); }
 
   /* One square per parcel on the sheet, in the order they are printed in. The line below
-     says how many counted; these say which, and which is the part that can be acted on --
-     a red square is a parcel whose label cost never arrived, and that one can be imported.
+     says how many the figure counted; these say which, and which is the part that can be
+     acted on -- a hollow square is a parcel the figure could not use at all, and what it
+     is missing can usually be imported.
 
-     Red means "not in this figure", not "this parcel lost money". Hovering any square
-     says whose it is and what is missing, because a colour on its own cannot. */
+     Three states, and the shape carries each one so the row still reads to an eye that
+     cannot tell the orange from the green: filled is the parcel's own three figures,
+     half-filled is in the figure on a borrowed label cost, hollow is left out. The same
+     rule the figure above follows, where the minus sign carries the loss and the colour
+     only underlines it. */
+  .money-blocks-wrap { position: relative; }
   /* Capped so a busy week stacks the squares into a small block instead of stretching
      this figure wide enough to shove the other three onto a second line. */
   .money-blocks {
@@ -324,28 +332,34 @@
   }
   .money-blocks:empty { display: none; }
   .money-block {
-    width: 10px; height: 10px; border-radius: 2px;
-    /* Hollow rather than filled: a square with nothing in it is a figure that is not
-       there. Shape as well as colour, so the row still reads to an eye that cannot tell
-       the red from the green -- the same rule the figure above follows, where the minus
-       sign carries the loss and the colour only underlines it. */
+    width: 11px; height: 11px; padding: 0;
+    border: 0; border-radius: 2px; appearance: none;
+    background: transparent; cursor: pointer;
     box-shadow: inset 0 0 0 2px var(--loss);
   }
   .money-block.is-counted { background: var(--accent); box-shadow: none; }
-
-  /* The names behind the hollow squares, written out. A tooltip wants a mouse, a steady
-     hand and a second of patience, and gives nothing at all to a finger on a screen. This
-     says the same thing where it can simply be read. */
-  .money-gaps { flex-basis: 100%; font-size: .82rem; color: var(--muted); }
-  .money-gaps[hidden] { display: none; }
-  .money-gaps > summary { cursor: pointer; width: fit-content; }
-  .money-gaps > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .money-gaps-list {
-    display: flex; flex-direction: column; gap: .2rem;
-    margin: .45rem 0 .1rem; padding-left: 1.15rem;
+  /* Half a square for half a figure: the price and the fees are this parcel's own, the
+     postage is what the others typically cost. */
+  .money-block.is-estimated {
+    background: linear-gradient(135deg, var(--estimate) 50%, transparent 50%);
+    box-shadow: inset 0 0 0 2px var(--estimate);
   }
-  /* The name is what is being looked for, so it is the part that is not grey. */
-  .money-gap-name { color: var(--ink); font-weight: 600; }
+  .money-block:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* Whose parcel the square is, said where the square is and the moment it is pointed at.
+     The browser's own tooltip waits a second, appears by the cursor rather than by the
+     thing it describes, and cannot be reached without a mouse at all. This one follows
+     the squares, answers to focus as well as hover, and stays put for a tap.
+
+     Clear of the pointer, so moving onto it cannot flicker the square it belongs to. */
+  .money-tip {
+    position: absolute; top: calc(100% + 5px); left: 0; z-index: 5;
+    width: max-content; max-width: 17rem;
+    padding: .32rem .5rem; border-radius: 6px;
+    background: var(--ink); color: var(--card);
+    font-size: .78rem; line-height: 1.35; font-weight: 500;
+    pointer-events: none;
+  }
 
   /* Said on the figure itself, not in a footnote nobody reads. */
   .money-est {
