@@ -105,6 +105,15 @@ describe('totalsFor', () => {
       afterFeesKnown: 0,
       shippingKnown: 0,
       netKnown: 0,
+      coverage: [
+        {
+          tracking: 'ZZ999999999ZZ',
+          hasRevenue: false,
+          hasFees: false,
+          hasShipping: false,
+          counted: false,
+        },
+      ],
     });
   });
 
@@ -201,6 +210,101 @@ describe('totalsFor', () => {
     expect(t.netEurCents).toBe(1200 - 176 - 1100);
     expect(t.netEurCents).toBeLessThan(0);
     expect(t.netKnown).toBe(1);
+  });
+
+  /**
+   * One row per parcel, so the screen can show which ones the net total left out instead
+   * of only how many. "from 5 of 7" says a figure is partial; it does not say whose
+   * label cost is missing, and that is the thing you can actually go and fix.
+   */
+  describe('the per-parcel breakdown', () => {
+    const everything = [
+      'AA000000001AA',
+      'AA000000002AA',
+      'AA000000003AA',
+      'AA000000004AA',
+      'AA000000005AA',
+      'AA000000006AA',
+      'AA000000007AA',
+      'ZZ999999999ZZ',
+    ];
+
+    it('has a row for every parcel asked about, in the order they were asked about', () => {
+      const t = totalsFor(['AA000000002AA', 'AA000000001AA'], orders);
+      expect(t.coverage.map((parcel) => parcel.tracking)).toEqual([
+        'AA000000002AA',
+        'AA000000001AA',
+      ]);
+    });
+
+    it('says which of the three figures each parcel states', () => {
+      const t = totalsFor(['AA000000001AA', 'AA000000004AA'], orders);
+      expect(t.coverage).toEqual([
+        {
+          tracking: 'AA000000001AA',
+          hasRevenue: true,
+          hasFees: true,
+          hasShipping: true,
+          counted: true,
+        },
+        {
+          tracking: 'AA000000004AA',
+          hasRevenue: true,
+          hasFees: true,
+          hasShipping: false,
+          counted: false,
+        },
+      ]);
+    });
+
+    /**
+     * A parcel the export has never heard of still gets a row. It is on the sheet, it is
+     * one of the seven, and leaving it out of the breakdown would quietly renumber the
+     * blocks so that six squares sat under the words "of 7".
+     */
+    it('still has a row for a parcel the export knows nothing about', () => {
+      const t = totalsFor(['ZZ999999999ZZ'], orders);
+      expect(t.coverage).toEqual([
+        {
+          tracking: 'ZZ999999999ZZ',
+          hasRevenue: false,
+          hasFees: false,
+          hasShipping: false,
+          counted: false,
+        },
+      ]);
+    });
+
+    /** The same rule the totals follow: a zero is a figure, not a gap. */
+    it('treats a fee of zero as a figure the parcel states', () => {
+      const [parcel] = totalsFor(['AA000000005AA'], orders).coverage;
+      expect(parcel.hasFees).toBe(true);
+      expect(parcel.counted).toBe(true);
+    });
+
+    /**
+     * The whole reason the breakdown lives in here rather than being worked out again on
+     * screen. The squares and the "from 5 of 7" beside them are one claim made twice, and
+     * two counts of the same thing drift. This fails the moment they disagree.
+     */
+    it('agrees with every count the totals report', () => {
+      const t = totalsFor(everything, orders);
+      expect(t.coverage).toHaveLength(t.parcels);
+      expect(t.coverage.filter((p) => p.hasRevenue)).toHaveLength(t.revenueKnown);
+      expect(t.coverage.filter((p) => p.hasShipping)).toHaveLength(t.shippingKnown);
+      expect(t.coverage.filter((p) => p.hasRevenue && p.hasFees)).toHaveLength(t.afterFeesKnown);
+      expect(t.coverage.filter((p) => p.counted)).toHaveLength(t.netKnown);
+    });
+
+    /** Counted means all three, which is exactly what the net total adds up. */
+    it('marks a parcel counted only when all three figures are there', () => {
+      const t = totalsFor(everything, orders);
+      expect(t.coverage.filter((p) => p.counted).map((p) => p.tracking)).toEqual([
+        'AA000000001AA',
+        'AA000000002AA',
+        'AA000000005AA',
+      ]);
+    });
   });
 });
 

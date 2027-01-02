@@ -23,6 +23,22 @@ export interface OrderMoney {
   readonly shippingEurCents: number | null;
 }
 
+/**
+ * What one parcel contributed to the totals, and what it could not.
+ *
+ * The totals say how many parcels they cover. This says *which*, so the screen can point
+ * at the ones left out rather than only counting them: a missing label cost is not so
+ * much a hole in the data as a job, since the figure can still be imported.
+ */
+export interface ParcelCoverage {
+  readonly tracking: string;
+  readonly hasRevenue: boolean;
+  readonly hasFees: boolean;
+  readonly hasShipping: boolean;
+  /** All three. The one rule the net total follows, written down once, here. */
+  readonly counted: boolean;
+}
+
 export interface MoneyTotals {
   readonly revenueEurCents: number;
   /** What is left after the marketplace's cut, over the parcels that state both. */
@@ -45,6 +61,12 @@ export interface MoneyTotals {
   readonly afterFeesKnown: number;
   readonly shippingKnown: number;
   readonly netKnown: number;
+  /**
+   * One row per parcel asked about, in the order asked about. Every count above is
+   * derived from it, so the squares on screen and the "from 5 of 7" beside them cannot
+   * disagree: they are one claim, not two that have to be kept in step.
+   */
+  readonly coverage: readonly ParcelCoverage[];
 }
 
 /**
@@ -106,39 +128,44 @@ export function totalsFor(
   let afterFeesEurCents = 0;
   let shippingEurCents = 0;
   let netEurCents = 0;
-  let revenueKnown = 0;
-  let afterFeesKnown = 0;
-  let shippingKnown = 0;
-  let netKnown = 0;
+  const coverage: ParcelCoverage[] = [];
 
   for (const tracking of trackings) {
+    // A parcel the export has never heard of is not skipped, it is a parcel that states
+    // nothing. It was still on the sheet, and it still has to appear in the breakdown.
     const money = orders.get(tracking);
-    if (!money) continue;
-    const { revenueEurCents: revenue, feesEurCents: fees, shippingEurCents: shipping } = money;
+    const revenue = money ? money.revenueEurCents : null;
+    const fees = money ? money.feesEurCents : null;
+    const shipping = money ? money.shippingEurCents : null;
+
+    // All three or none, for the same reason twice over: a parcel with no label cost
+    // would read as one that shipped free, and one with no fee estimate as one the
+    // marketplace waved through. Most parcels are missing the label cost, so this covers
+    // far fewer of them than the others -- which is what the breakdown is for.
+    const counted = revenue !== null && fees !== null && shipping !== null;
+
+    coverage.push({
+      tracking,
+      hasRevenue: revenue !== null,
+      hasFees: fees !== null,
+      hasShipping: shipping !== null,
+      counted,
+    });
 
     if (revenue !== null) {
       revenueEurCents += revenue;
-      revenueKnown++;
       // Both or neither. Counting a sale whose fees are unknown at its full value would
       // read as one the marketplace took nothing from.
-      if (fees !== null) {
-        afterFeesEurCents += revenue - fees;
-        afterFeesKnown++;
-      }
+      if (fees !== null) afterFeesEurCents += revenue - fees;
     }
-    if (shipping !== null) {
-      shippingEurCents += shipping;
-      shippingKnown++;
-    }
-    // All three or none, for the same reason, twice over: a parcel with no label cost
-    // would read as one that shipped free, and one with no fee estimate as one the
-    // marketplace waved through. Most parcels are missing the label cost, so this total
-    // covers far fewer of them than the others -- which is what `netKnown` is for.
-    if (revenue !== null && fees !== null && shipping !== null) {
-      netEurCents += revenue - fees - shipping;
-      netKnown++;
-    }
+    if (shipping !== null) shippingEurCents += shipping;
+    if (counted) netEurCents += revenue - fees - shipping;
   }
+
+  // Counted off the breakdown rather than tallied alongside it. Two counters walking the
+  // same parcels are two chances to disagree, and the screen now shows both at once.
+  const covering = (states: (parcel: ParcelCoverage) => boolean): number =>
+    coverage.reduce((total, parcel) => total + (states(parcel) ? 1 : 0), 0);
 
   return {
     revenueEurCents,
@@ -146,10 +173,11 @@ export function totalsFor(
     shippingEurCents,
     netEurCents,
     parcels: trackings.length,
-    revenueKnown,
-    afterFeesKnown,
-    shippingKnown,
-    netKnown,
+    revenueKnown: covering((parcel) => parcel.hasRevenue),
+    afterFeesKnown: covering((parcel) => parcel.hasRevenue && parcel.hasFees),
+    shippingKnown: covering((parcel) => parcel.hasShipping),
+    netKnown: covering((parcel) => parcel.counted),
+    coverage,
   };
 }
 

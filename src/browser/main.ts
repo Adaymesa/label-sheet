@@ -18,6 +18,7 @@ import {
   totalsFor,
   type OrderMoney,
 } from '../orders.js';
+import { describeParcel, gapsIn, nameFor } from '../moneyGaps.js';
 import {
   ALL_DAYS,
   dayKey,
@@ -139,6 +140,17 @@ const moneyShipping = $<HTMLElement>('moneyShipping');
 const moneyShippingOf = $<HTMLElement>('moneyShippingOf');
 const moneyNet = $<HTMLElement>('moneyNet');
 const moneyNetOf = $<HTMLElement>('moneyNetOf');
+const moneyNetBlocks = $<HTMLDivElement>('moneyNetBlocks');
+const moneyGaps = $<HTMLDetailsElement>('moneyGaps');
+const moneyGapsSummary = $<HTMLElement>('moneyGapsSummary');
+const moneyGapsList = $<HTMLUListElement>('moneyGapsList');
+
+/**
+ * What the list of left-out parcels said last time, so opening or closing it survives a
+ * re-render. Everything here redraws when a parcel is ticked or a day is picked, and a
+ * list that snapped shut every time would be unusable.
+ */
+let lastGaps = '';
 const clearButton = $<HTMLButtonElement>('clear');
 const showTracking = $<HTMLInputElement>('showTracking');
 const showTrackingLabel = $<HTMLLabelElement>('showTrackingLabel');
@@ -544,6 +556,57 @@ function render(): void {
   // is neither, and nor is a total of nothing.
   moneyNet.classList.toggle('is-figure', totals.netKnown > 0);
   moneyNet.classList.toggle('is-loss', totals.netKnown > 0 && totals.netEurCents < 0);
+
+  // One square per parcel, in the order they will print, so a gap in the figure above can
+  // be pointed at instead of only counted. The count beside them comes from the same
+  // breakdown, so the two cannot drift apart.
+  //
+  // Named by recipient rather than tracking: the tracking is there too, but "Ana Ruiz" is
+  // what tells her which parcel this is without going and looking it up.
+  const recipients = new Map(chosen.map((dated) => [dated.label.tracking, dated.label.recipient]));
+
+  // A colour says in or out. It cannot say whose, or what is missing, and those are the
+  // two things worth knowing, so they are said in words -- by one function, for both the
+  // square and the list, because two wordings of the same fact drift apart.
+  moneyNetBlocks.replaceChildren(
+    ...totals.coverage.map((parcel) => {
+      const said = describeParcel(parcel, recipients);
+      const block = document.createElement('span');
+      block.className = parcel.counted ? 'money-block is-counted' : 'money-block';
+      block.setAttribute('role', 'listitem');
+      block.title = said;
+      block.setAttribute('aria-label', said);
+      return block;
+    }),
+  );
+
+  // The same parcels the hollow squares stand for, named. The squares say how the figure
+  // is doing at a glance; this says who to go and chase, which is the part that can be
+  // acted on and the part a tooltip hides from anyone not holding a mouse.
+  const leftOut = totals.coverage.filter((parcel) => !parcel.counted);
+  moneyGaps.hidden = leftOut.length === 0;
+  moneyGapsSummary.textContent =
+    leftOut.length === 1
+      ? '1 parcel is not in that figure'
+      : `${leftOut.length} parcels are not in that figure`;
+  moneyGapsList.replaceChildren(
+    ...leftOut.map((parcel) => {
+      const item = document.createElement('li');
+      const who = document.createElement('span');
+      who.className = 'money-gap-name';
+      who.textContent = nameFor(parcel, recipients);
+      item.append(who, document.createTextNode(` \u2014 ${gapsIn(parcel).join(', ')}`));
+      return item;
+    }),
+  );
+
+  // Opened for a handful, shut for a flood, and only when the parcels behind it change:
+  // otherwise ticking one label off the sheet would slam it shut under the hand.
+  const gapsNow = leftOut.map((parcel) => `${parcel.tracking}${gapsIn(parcel).join()}`).join('|');
+  if (gapsNow !== lastGaps) {
+    lastGaps = gapsNow;
+    moneyGaps.open = leftOut.length > 0 && leftOut.length <= 8;
+  }
 
   const pages = Math.ceil(count / PARCELS_PER_PAGE);
   const parcels =

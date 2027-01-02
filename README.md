@@ -121,6 +121,22 @@ it says `from 3 of 11 with all three figures` rather than `from 3 of 11`. The ex
 are the point: without them that row reads as the same three parcels as the row above,
 and the strip looks like a column that ought to add up.
 
+Under that figure is one small square per parcel on the sheet, in the order they will
+print: filled green when the parcel counted towards the figure, hollow red when something
+about it is missing. They are hollow rather than a second shade of red so that the row
+still reads to an eye that cannot tell the two colours apart.
+
+Beneath the squares the left-out parcels are named outright -- `Chloe Dubois - no label
+cost` -- in a list that opens itself unless there are more than eight of them. The line
+above says how many; this says who, and who is the part that can be acted on, since a
+missing label cost is usually a parcel whose PDF can still be imported. Hovering a square
+says the same for that one parcel, but hovering is all a tooltip can do, and a tooltip
+wants a mouse, a steady hand and a second of patience.
+
+A parcel with no name on the sheet is listed by its tracking number instead. Blank counts
+as no name: a parcel added by hand without one has a recipient of `""`, not of nothing,
+and a fallback that only catches absence leaves a dash with nobody in front of it.
+
 A parcel whose fees cannot be estimated -- a marketplace that is not modelled -- is left
 out of **After fees** entirely rather than counted at its full value, which would read as a
 sale nobody took a cut of. That is what the `from 7 of 9` under each figure is for. On screen only -- none of these figures belongs on a sheet handed over at a counter.
@@ -153,7 +169,7 @@ of the app and you almost certainly do not want it.
 ```bash
 npm install
 npm run build       # -> dist/label-sheet.html
-npm test            # 194 tests
+npm test            # 215 tests
 npm run typecheck
 ```
 
@@ -203,6 +219,7 @@ Pure domain logic in `src/`, IO only at the edges:
 | `trackingNumber.ts` | validates a hand-typed code, check digit and all |
 | `pdf.ts` | the sheet as a PDF, barcodes drawn as vectors |
 | `orders.ts` | reads the order export and totals what is ticked |
+| `moneyGaps.ts` | names a parcel the totals left out, and what it is missing |
 | `queue.ts` | labels → the days on offer, and which parcels a selection means |
 | `folderLoad.ts` | a folder listing → the files worth opening |
 | `printed.ts` | the print record: marking, reading, and forgetting old entries |
